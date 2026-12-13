@@ -1,0 +1,14 @@
+node_modules
+dist
+.env*
+test-results
+tests
+playwright-report
+.git
+.codex
+secrets
+**/.env*
+**/*.pem
+**/*.key
+**/*firebase-admin*.json
+**/*firebase-adminsdk*.json

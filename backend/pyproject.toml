@@ -1,0 +1,32 @@
+[project]
+name = "hellobuddy"
+version = "0.1.0"
+requires-python = ">=3.12,<3.14"
+dependencies = [
+    "fastapi[standard]==0.168.0",
+    "firebase-admin==7.8.0",
+    "httpx==0.28.1",
+    "livekit-agents[deepgram]==1.9.2",
+    "livekit-api==2.0.1",
+    "openai==3.68.0",
+    "pydantic-settings==2.16.4",
+    "pymongo==4.20.3",
+]
+
+[dependency-groups]
+dev = [
+    "pyright==1.1.414",
+    "pytest==9.2.0",
+    "pytest-asyncio==1.5.0",
+    "ruff==0.17.7",
+]
+
+[tool.pytest.ini_options]
+asyncio_default_fixture_loop_scope="function"
+
+[tool.pyright]
+include=["app","agent"]
+venvPath="."
+venv=".venv"
+[tool.ruff.lint]
+select = ["E4","E7","E9","F","I","UP","C4","LOG"]
