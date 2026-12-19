@@ -63,3 +63,9 @@ mlruns/
 *firebase-adminsdk*.json
 .codex/
 .aws/
+
+# Ignore wiki docs to avoid nested github repositories
+docs/wiki/
+
+# Ignore vscode settings
+.vscode/

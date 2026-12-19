@@ -7,6 +7,8 @@ from agent.providers.nvidia_nim import stream
 from agent.tools.tavily_search import search_web
 from app.core.config import cfg, now
 from app.core.security import limit
+from app.core.tracing import stage
+from app.services.usage import record
 
 memory: dict[str, deque] = defaultdict(lambda: deque(maxlen=16))
 locks: dict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
@@ -59,7 +61,13 @@ async def answer(mid: str, name: str, text: str, links: list, status=None):
                     part in query.casefold().split() for part in name.casefold().split()
                 ):
                     raise ValueError()
-                results = await search_web(query, cfg.tavily_max_results)
+                with stage("tool.search_web", attrs={"langfuse.observation.type": "tool"}):
+                    success = False
+                    try:
+                        results = await search_web(query, cfg.tavily_max_results)
+                        success = True
+                    finally:
+                        record("tool", tool="search_web", success=success)
             except Exception:
                 yield "I couldn’t verify current information. Please try the search again later."
                 return

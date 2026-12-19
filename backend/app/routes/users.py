@@ -2,7 +2,7 @@ from fastapi import APIRouter
 
 from app.core.config import now
 from app.core.database import db
-from app.core.security import User
+from app.core.security import User, is_admin
 from app.schemas.requests import Profile
 
 router = APIRouter(prefix="/users")
@@ -13,7 +13,7 @@ async def sync(u: User):
     await db.users.update_one(
         {"firebaseUid": u["firebaseUid"]}, {"$set": {"lastLoginAt": now()}}
     )
-    return u
+    return u | {"isAdmin": is_admin(u["firebaseUid"])}
 
 
 @router.get("/me")

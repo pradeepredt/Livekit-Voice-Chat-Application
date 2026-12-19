@@ -1,6 +1,6 @@
 from pymongo import AsyncMongoClient
 
-from app.core.config import cfg
+from app.core.config import cfg, now
 
 if not cfg.mongodb_uri.strip():
     raise RuntimeError("Set MONGODB_URI in backend/.env to your MongoDB Atlas URI.")
@@ -30,5 +30,10 @@ async def init_db():
     await db.messages.create_index(["meetingId", "createdAt", "_id"])
     await db.messages.create_index(["meetingId", "senderId", "clientId"], unique=True)
     await db.agent_sessions.create_index([("meetingId", 1), ("startedAt", -1)])
+    await db.usage_events.create_index([("uid", 1), ("at", -1)])
+    await db.admin_audit.create_index([("at", -1)])
+    await db.usage_meta.update_one(
+        {"_id": "start"}, {"$setOnInsert": {"at": now()}}, upsert=True
+    )
     for col in (db.tickets, db.events, db.limits):
         await col.create_index("expires", expireAfterSeconds=0)

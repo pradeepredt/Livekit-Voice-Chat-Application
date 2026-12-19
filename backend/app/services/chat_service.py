@@ -8,7 +8,9 @@ from pymongo.errors import DuplicateKeyError
 from app.core.config import now
 from app.core.database import db, public
 from app.core.security import limit, member
+from app.core.tracing import stage
 from app.schemas.requests import Message
+from app.services.usage import attribution
 from app.websocket.manager import broadcast, spawn
 
 mention = re.compile(r"(?<![\w@])@hellobuddy(?!\w)", re.IGNORECASE)
@@ -69,10 +71,16 @@ async def reply(mid: str, msg: dict):
     await broadcast(mid, "agent.typing", {"active": True})
     try:
         links = []
-        async with asyncio.timeout(55):
-            text = "".join(
-                [s async for s in answer(mid, msg["senderName"], msg["content"], links)]
-            )
+        with attribution(mid, msg["senderId"], "chat"), stage("assistant.chat"):
+            async with asyncio.timeout(55):
+                text = "".join(
+                    [
+                        s
+                        async for s in answer(
+                            mid, msg["senderName"], msg["content"], links
+                        )
+                    ]
+                )
         if not text.strip():
             raise ValueError()
         await store(

@@ -1,4 +1,5 @@
 export type Profile = {
+  isAdmin?: boolean;
   firebaseUid: string;
   displayName: string;
   email: string;

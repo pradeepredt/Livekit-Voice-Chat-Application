@@ -5,9 +5,17 @@ x-server: &server
     LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-devkey}
     LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:?Generate the LiveKit secret in .env}
     INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:?Generate the internal token in .env}
+    TRACE_ENDPOINT: http://jaeger:4318/v1/traces
+    JAEGER_QUERY_URL: http://jaeger:16686
   restart: unless-stopped
 
 services:
+  jaeger:
+    image: jaegertracing/jaeger:2.8.0
+    restart: unless-stopped
+    # OTLP and query stay on the Compose network. Only the admin API reads traces.
+    environment:
+      MEMORY_MAX_TRACES: "5000"
   livekit:
     image: livekit/livekit-server:${LIVEKIT_VERSION:-v1.14.0}
     command: ["--config", "/etc/livekit.yaml", "--node-ip", "${LIVEKIT_NODE_IP:-127.0.0.1}"]

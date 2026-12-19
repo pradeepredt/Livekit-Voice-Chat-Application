@@ -1,17 +1,58 @@
 import json
+from datetime import timedelta
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 
 from agent.assistant import answer
+from app.core.config import now
 from app.core.database import db, people, public
 from app.core.security import User, internal, member
-from app.schemas.requests import Activate, State, Turn
+from app.schemas.requests import Activate, AudioUsage, State, Turn
 from app.services.chat_service import store
 from app.services.dispatch_service import activate, deactivate, state, status
+from app.services.usage import attribution, persist
 
 router = APIRouter()
+
+
+@router.post("/internal/{mid}/{sid}/usage")
+async def audio_usage(mid: str, sid: str, form: AudioUsage, _=Depends(internal)):
+    # Final audio can arrive just after the host dismisses the agent.
+    current = now()
+    grace = timedelta(minutes=2)
+    session_row = await db.agent_sessions.find_one(
+        {
+            "meetingId": mid,
+            "agentSessionId": sid,
+            "$or": [{"endedAt": None}, {"endedAt": {"$gte": current - grace}}],
+        }
+    )
+    uid = form.identity[2:]
+    if (
+        not session_row
+        or not current - grace <= form.at <= current + timedelta(seconds=10)
+        or form.at < session_row["startedAt"] - timedelta(seconds=10)
+        or not await people.find_one(
+            {"meetingId": mid, "userId": uid, "joinedAt": {"$ne": None}}
+        )
+    ):
+        raise HTTPException(403)
+    await persist(
+        {
+            "_id": sid + ":" + str(form.eventId),
+            "uid": uid,
+            "meetingId": mid,
+            "sessionId": sid,
+            "at": form.at,
+            "channel": "voice",
+            "kind": form.kind,
+            "milliseconds": form.milliseconds,
+            "traceId": form.traceId,
+        }
+    )
+    return {"ok": True}
 
 
 @router.post("/meetings/{mid}/agent/activate")
@@ -63,10 +104,11 @@ async def voice(mid: str, sid: str, form: Turn, m=Depends(session)):
 
         links = []
         try:
-            async for fragment in answer(
-                mid, p["displayName"], form.text, links, change
-            ):
-                yield json.dumps({"text": fragment}) + "\n"
+            with attribution(mid, p["userId"], "voice"):
+                async for fragment in answer(
+                    mid, p["displayName"], form.text, links, change
+                ):
+                    yield json.dumps({"text": fragment}) + "\n"
             if links:
                 await db.agent_sessions.update_one(
                     {"agentSessionId": sid}, {"$inc": {"webSearchCount": 1}}

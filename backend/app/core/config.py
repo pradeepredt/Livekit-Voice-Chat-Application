@@ -31,6 +31,12 @@ class Settings(BaseSettings):
     nvidia_max_tokens: int = 600
     tavily_api_key: str = ""
     tavily_max_results: int = 5
+    super_admin_uids: str = ""
+    trace_endpoint: str = ""
+    jaeger_query_url: str = ""
+    langfuse_base_url: str = "https://cloud.langfuse.com"
+    langfuse_public_key: str = ""
+    langfuse_secret_key: str = ""
 
 
 cfg = Settings()

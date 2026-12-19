@@ -148,6 +148,32 @@ VITE_FIREBASE_APP_ID=
 
 Fill the Firebase values from the web app configuration. They are intentionally browser-visible; they do not replace server-side authorization.
 
+## Admin and tracing
+
+These options belong in `backend/.env`. Existing installations can add missing entries from [the backend template](backend/.env.example). The setup helper preserves existing files.
+
+```dotenv
+SUPER_ADMIN_UIDS=
+LANGFUSE_BASE_URL=https://cloud.langfuse.com
+LANGFUSE_PUBLIC_KEY=
+LANGFUSE_SECRET_KEY=
+```
+
+1. Sign in once with your intended admin account. In Firebase Authentication → Users, copy its **UID**. Set `SUPER_ADMIN_UIDS` to that exact value. Separate multiple UIDs with commas. An empty list leaves admin access off. Use the same process to remove access and recreate the backend.
+2. Jaeger requires no keys. Compose supplies `TRACE_ENDPOINT=http://jaeger:4318/v1/traces` and `JAEGER_QUERY_URL=http://jaeger:16686` on its private network. The dashboard uses the API to read traces. No host port or separate Collector is required.
+3. To also send traces to Langfuse, enter your project's base URL and both project keys. Use the correct regional or self-hosted HTTPS origin without the OTLP suffix. The exporter appends `/api/public/otel/v1/traces`. Leave both keys empty for local Jaeger only. Keep secrets out of frontend variables.
+4. For an existing installation, run the build command below after changing settings. Refresh the browser or sign in again to reload permissions. A new installation can continue to step 6.
+
+```powershell
+docker compose up --build --wait --wait-timeout 600
+```
+
+### Verify the admin dashboard
+
+Open [Admin](http://localhost:5173/admin) with the configured account. Search for a user who has signed in, select a date range and check call totals. Use a test meeting and a chat mention or voice turn to generate new AI activity. Allow a few seconds for export, then open **Traces**, select Application API or Voice agent, and refresh. The list shows up to 25 recent traces for the past hour. Check Langfuse separately if enabled.
+
+An ordinary user should have no Admin link and receive HTTP 403 on authenticated admin API calls. Avoid testing disable actions on real users. Account management changes Firebase sign-in status and records the supplied reason in Atlas.
+
 ## 6. Build and start
 
 ```powershell
@@ -162,7 +188,7 @@ Start-Process http://localhost:5173
 
 `config --quiet` validates Compose without printing resolved secrets. Avoid sharing plain `docker compose config` or container environment dumps.
 
-`--wait` starts the stack in the background and waits for service health checks. Expect the backend, frontend, and agent to become healthy; LiveKit runs without a Compose health check. The API readiness endpoint checks Atlas and LiveKit, not Firebase login or paid provider inference. A successful readiness response is `ready: true`.
+`--wait` starts the stack in the background and waits for service health checks. Expect the backend, frontend, and agent to become healthy; LiveKit and Jaeger run without Compose health checks. The API readiness endpoint checks Atlas and LiveKit, but does not check tracing, Firebase login or provider inference. A successful readiness response is `ready: true`.
 
 Open **http://localhost:5173**. Use that exact hostname rather than `127.0.0.1`, because browser origin checks use `FRONTEND_URL` exactly.
 
@@ -203,7 +229,7 @@ docker compose up --build --force-recreate --wait --wait-timeout 600
 Inspect logs:
 
 ```powershell
-docker compose logs --tail 100 backend livekit agent frontend
+docker compose logs --tail 100 backend livekit agent frontend jaeger
 docker compose logs -f backend agent
 ```
 
@@ -217,7 +243,15 @@ docker compose down
 
 This removes local containers and the Compose network, not Atlas data. Existing env files and the downloaded model remain. No repeated dependency installation is needed for normal startup.
 
+Stopping or recreating Jaeger clears local traces. Atlas reports remain available. To refresh only backend settings and preserve running Jaeger memory, use `docker compose up -d --no-deps --force-recreate backend agent` after the images have been built.
+
 ## Troubleshooting
+
+- **Admin link missing** — Check the UID and Firebase project, recreate the backend and reload the page. A meeting host has ordinary application permissions.
+- **Traces missing** — Check `docker compose logs --tail 100 jaeger backend agent`. A healthy API can still have an unavailable exporter. Check the selected service, time window and whether Jaeger restarted.
+- **Langfuse empty** — Check both keys, the project region and exporter logs. Langfuse is independent of the dashboard trace list.
+- **Usage incomplete** — Check the tracking start, date range and unknown-token notices. Audio reports are sent in batches and on stream close.
+
 
 | Symptom                                                 | What to check                                                                                                                                                   |
 | ------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |

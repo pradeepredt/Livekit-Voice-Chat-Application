@@ -16,6 +16,25 @@ For installation, credentials, and local Docker commands, see [setup.md](setup.m
 
 An invitation code lets an authenticated user join. There is no waiting room, participant allowlist, or organization-only sign-up policy. Treat invitations as access credentials. Email verification is offered, but the API does not require verified email before joining or creating a meeting.
 
+## Super admin and observability
+
+Sign in with an allowlisted Firebase account and open **Admin** at `/admin`. See [admin and tracing setup](setup.md#admin-and-tracing) for configuration and verification.
+
+- **Users** searches synced profiles by name, email or UID. Select an account and choose Today, the last 7, 30 or 90 days, or custom dates in the browser timezone.
+- **Usage** shows distinct calls attended, rooms hosted, time in calls, STT and TTS audio, model requests, input and output tokens, tool calls and failures. Recent AI events link to available traces.
+- **Account controls** enable or disable Firebase accounts with a recorded reason. Disabling requests refresh-token revocation. Existing media and socket sessions may continue. Admin accounts are protected from these actions.
+- **Traces** shows API and voice worker timelines from Jaeger. The API enforces admin access on every request. Hosting a meeting grants no platform privileges.
+
+| Destination | What it receives | Lifetime |
+| --- | --- | --- |
+| MongoDB Atlas | Meeting history, per-user usage events, tracking start and admin audit records | Survives Docker restarts. No automatic expiry for these records |
+| Jaeger | Application and agent OpenTelemetry spans | Local memory. Restarting or recreating Jaeger clears traces |
+| Langfuse | Optional second copy of application spans when both project keys are present | Depends on the configured project |
+
+Trace export uses operation names, timing, outcomes and selected model metrics. The application omits conversation content, raw audio and credentials from its spans. Restrict access to the Langfuse project separately. The dashboard reads Jaeger through FastAPI, so a trace may disappear while its usage event remains.
+
+Calls can be derived from existing participation history. AI measurements start with the upgraded backend. Speech totals measure submitted microphone audio and generated reply audio. Missing model usage is flagged. Interrupted jobs or failed reporting can leave gaps, so use these figures for operational reporting rather than invoicing.
+
 ## Architecture
 
 ```mermaid
@@ -36,7 +55,7 @@ flowchart LR
     Browser --> Wake[Opt-in Vosk recognition in browser]
 ```
 
-Docker Compose runs four services: `frontend`, `backend`, `livekit`, and `agent`. MongoDB is hosted in Atlas, and Firebase and AI providers are external services. LiveKit runs from the configuration in `infrastructure/livekit/livekit.yaml`; it is not LiveKit Cloud in the supplied setup.
+Docker Compose runs five services including `frontend`, `backend`, `livekit`, `agent`, and `jaeger`. MongoDB is hosted in Atlas, and Firebase and AI providers are external services. LiveKit runs from the configuration in `infrastructure/livekit/livekit.yaml`; it is not LiveKit Cloud in the supplied setup.
 
 1. Firebase signs the user in. The API verifies the ID token, including revocation, and synchronizes the profile.
 2. The API creates a LiveKit room and issues a room-scoped media token valid for five minutes. LiveKit webhooks and periodic reconciliation record actual participation.
@@ -59,6 +78,7 @@ Docker Compose runs four services: `frontend`, `backend`, `livekit`, and `agent`
 | Voice runtime | LiveKit Agents and Deepgram Flux/Aura |
 | Language model | NVIDIA NIM through the OpenAI-compatible client |
 | Search | Tavily |
+| Observability | OpenTelemetry SDK, private Jaeger and optional Langfuse export |
 | Tooling | Docker Compose, uv, npm, Ruff, Pyright, pytest, ESLint, Playwright |
 
 Exact dependency versions are pinned in `backend/pyproject.toml`, `backend/uv.lock`, `frontend/package.json`, and `frontend/package-lock.json`.
@@ -82,6 +102,8 @@ When Buddy is active, participant microphone audio goes to Deepgram, and assista
 | Live chat socket | Exact configured origin and valid single-use meeting ticket |
 | LiveKit webhook | Verified LiveKit signature and body hash |
 | Worker turn/status endpoints | Internal bearer secret and active matching assistant session |
+| Admin directory, usage, account actions and traces | Verified Firebase UID listed in `SUPER_ADMIN_UIDS` |
+| Worker audio usage | Internal bearer secret, matching session and recorded participant |
 | Health/readiness | Public, minimal status only |
 | OpenAPI and Swagger | Development mode only |
 

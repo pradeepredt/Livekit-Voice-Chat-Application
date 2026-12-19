@@ -5,10 +5,12 @@ import logging
 import httpx
 from livekit import rtc
 from livekit.agents import AgentServer, AutoSubscribe, JobContext, JobRequest, cli
+from livekit.agents.telemetry import set_tracer_provider
 
 from agent.voice.participant_audio import listen
 from agent.voice.turn_manager import Turns
 from app.core.config import cfg
+from app.core.tracing import configure, stage
 
 server = AgentServer(
     num_idle_processes=1,
@@ -26,6 +28,13 @@ async def accept(req: JobRequest):
 @server.rtc_session(agent_name=cfg.livekit_agent_name, on_request=accept)
 async def entry(ctx: JobContext):
     meta = json.loads(ctx.job.metadata)
+    telemetry = configure("hellobuddy-agent")
+    set_tracer_provider(telemetry, allow_pii=False)
+
+    async def flush():
+        await asyncio.to_thread(telemetry.force_flush, 3000)
+
+    ctx.add_shutdown_callback(flush)
     base = cfg.backend_url + "/api/v1/internal/" + meta["mid"] + "/" + meta["sid"] + "/"
     async with httpx.AsyncClient(
         base_url=base,
@@ -72,8 +81,9 @@ async def entry(ctx: JobContext):
         ctx.room.on("track_published", subscribe)
         ctx.room.on("disconnected", lambda *_: turns.done.set())
         try:
-            await turns.report("joining")
-            await ctx.connect(auto_subscribe=AutoSubscribe.SUBSCRIBE_NONE)
+            with stage("agent.join", parent=meta.get("trace", {})):
+                await turns.report("joining")
+                await ctx.connect(auto_subscribe=AutoSubscribe.SUBSCRIBE_NONE)
             for p in ctx.room.remote_participants.values():
                 for pub in p.track_publications.values():
                     subscribe(pub, p)
@@ -94,6 +104,7 @@ async def entry(ctx: JobContext):
             for job in tasks:
                 job.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
+            await turns.meter.flush()
             await turns.tts.aclose()
             await turns.audio.aclose()
             await ctx.room.disconnect()

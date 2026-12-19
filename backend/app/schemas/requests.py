@@ -1,6 +1,6 @@
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import UUID4, AwareDatetime, BaseModel, ConfigDict, Field
 
 
 class Input(BaseModel):
@@ -37,3 +37,12 @@ class State(Input):
 class Turn(Input):
     identity: str = Field(min_length=3, max_length=140)
     text: str = Field(min_length=1, max_length=4000)
+
+
+class AudioUsage(Input):
+    eventId: UUID4
+    identity: str = Field(pattern=r"^u:.+$", max_length=140)
+    kind: Literal["stt", "tts"]
+    milliseconds: int = Field(gt=0, le=30000)
+    at: AwareDatetime
+    traceId: str | None = Field(None, pattern="^[0-9a-f]{32}$")

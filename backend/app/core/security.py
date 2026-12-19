@@ -64,6 +64,19 @@ async def user(token: Annotated[HTTPAuthorizationCredentials, Depends(HTTPBearer
 User = Annotated[dict, Depends(user)]
 
 
+def is_admin(uid: str) -> bool:
+    return bool(uid) and uid in {s.strip() for s in cfg.super_admin_uids.split(",")}
+
+
+def require_admin(u: User):
+    if not is_admin(u["firebaseUid"]):
+        raise HTTPException(403, "Super admin access required.")
+    return u
+
+
+Admin = Annotated[dict, Depends(require_admin)]
+
+
 async def member(mid: str, uid: str, *, active: bool = False, host: bool = False):
     m = await db.meetings.find_one({"meetingId": mid}, public)
     if not m or (

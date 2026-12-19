@@ -8,6 +8,7 @@ from livekit import api
 from app.core.config import cfg, now
 from app.core.database import db, public
 from app.core.security import limit
+from app.core.tracing import carrier, stage
 from app.services.livekit_service import livekit
 from app.websocket.manager import broadcast
 
@@ -131,13 +132,16 @@ async def activate(m: dict, uid: str, trigger: str):
             ).participants
             if any(p.identity.startswith("buddy:") for p in participants):
                 raise RuntimeError("Previous session closing")
-            dispatch = await lk.agent_dispatch.create_dispatch(
-                api.CreateAgentDispatchRequest(
-                    room=room,
-                    agent_name=cfg.livekit_agent_name,
-                    metadata=json.dumps({"mid": mid, "sid": sid}),
+            with stage("agent.dispatch"):
+                dispatch = await lk.agent_dispatch.create_dispatch(
+                    api.CreateAgentDispatchRequest(
+                        room=room,
+                        agent_name=cfg.livekit_agent_name,
+                        metadata=json.dumps(
+                            {"mid": mid, "sid": sid, "trace": carrier()}
+                        ),
+                    )
                 )
-            )
             await db.agent_sessions.update_one(
                 {"agentSessionId": sid}, {"$set": {"dispatchId": dispatch.id}}
             )

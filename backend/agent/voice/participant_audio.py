@@ -6,6 +6,7 @@ from livekit.plugins import deepgram
 
 from agent.voice.turn_manager import Turns
 from app.core.config import cfg
+from app.core.tracing import stage
 
 
 async def listen(track: rtc.Track, identity: str, turns: Turns):
@@ -17,8 +18,10 @@ async def listen(track: rtc.Track, identity: str, turns: Turns):
         async with recognizer.stream() as stream:
 
             async def feed():
-                async for item in frames:
-                    stream.push_frame(item.frame)
+                with stage("stt.stream"), turns.meter.measure(identity, "stt") as count:
+                    async for item in frames:
+                        stream.push_frame(item.frame)
+                        count(item.frame)
                 stream.end_input()
 
             async with asyncio.TaskGroup() as group:

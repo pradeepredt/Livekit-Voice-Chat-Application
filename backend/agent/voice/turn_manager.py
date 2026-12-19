@@ -7,7 +7,9 @@ import time
 from livekit import rtc
 from livekit.plugins import deepgram
 
+from agent.voice.meter import AudioMeter
 from app.core.config import cfg
+from app.core.tracing import carrier, stage
 
 
 def dismiss(text: str):
@@ -26,6 +28,7 @@ def spoken(text: str):
 class Turns:
     def __init__(self, client):
         self.client = client
+        self.meter = AudioMeter(client)
         self.audio = rtc.AudioSource(24000, 1, queue_size_ms=200)
         self.tts = deepgram.TTS(
             model=cfg.deepgram_tts_model,
@@ -45,7 +48,7 @@ class Turns:
 
     async def report(self, state):
         self.status = state
-        r = await self.client.post("status", json={"status": state})
+        r = await self.client.post("status", json={"status": state}, headers=carrier())
         r.raise_for_status()
 
     def interrupt(self):
@@ -74,7 +77,10 @@ class Turns:
         else:
             await self.report("thinking")
             async with self.client.stream(
-                "POST", "turn", json={"identity": identity, "text": text}
+                "POST",
+                "turn",
+                json={"identity": identity, "text": text},
+                headers=carrier(),
             ) as response:
                 response.raise_for_status()
                 pending = ""
@@ -94,18 +100,29 @@ class Turns:
         stream.end_input()
 
     async def speak(self, identity, text, at):
+        with stage("agent.turn" if identity else "agent.greeting", parent={}) as span:
+            span.set_attribute("queue.ms", int((time.monotonic() - at) * 1000))
+            with self.meter.measure(identity, "tts") as count:
+                await self.play(identity, text, at, count)
+
+    async def play(self, identity, text, at, count):
         first = True
         async with self.tts.stream() as stream, asyncio.TaskGroup() as group:
             group.create_task(self.feed(stream, identity, text))
-            async for part in stream:
-                if first:
-                    logging.getLogger(__name__).info(
-                        '{"event":"first_audio_frame","ms":%d}',
-                        1000 * (time.monotonic() - at),
-                    )
-                    first = False
-                    await self.report("speaking")
-                await self.audio.capture_frame(part.frame)
+            with stage("tts.playback") as span:
+                async for part in stream:
+                    count(part.frame)
+                    if first:
+                        span.set_attribute(
+                            "first_audio.ms", int((time.monotonic() - at) * 1000)
+                        )
+                        logging.getLogger(__name__).info(
+                            '{"event":"first_audio_frame","ms":%d}',
+                            1000 * (time.monotonic() - at),
+                        )
+                        first = False
+                        await self.report("speaking")
+                    await self.audio.capture_frame(part.frame)
         await self.audio.wait_for_playout()
 
     async def run(self):

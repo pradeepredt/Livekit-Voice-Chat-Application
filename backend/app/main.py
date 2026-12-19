@@ -11,7 +11,8 @@ from pymongo.errors import PyMongoError
 from app.core.config import cfg
 from app.core.database import client, db, init_db
 from app.core.security import init_firebase
-from app.routes import agent, chat, meetings, users, webhooks
+from app.core.tracing import TraceHTTP, configure
+from app.routes import admin, agent, chat, meetings, users, webhooks
 from app.services.livekit_service import livekit
 from app.services.meeting_service import reconcile
 from app.websocket.manager import tasks
@@ -41,12 +42,14 @@ async def lifespan(app: FastAPI):
             if n == 9:
                 raise
             await asyncio.sleep(2)
+    telemetry = configure("hellobuddy-api")
     worker = asyncio.create_task(reconcile())
     yield
     for task in [worker, *tasks]:
         task.cancel()
     await asyncio.gather(worker, *tasks, return_exceptions=True)
     await client.close()
+    await asyncio.to_thread(telemetry.force_flush, 3000)
 
 
 app = FastAPI(
@@ -73,7 +76,9 @@ app.add_middleware(
     allow_methods=["GET", "POST", "PATCH"],
     allow_headers=["Content-Type", "Authorization"],
 )
+app.add_middleware(TraceHTTP)
 for router in (
+    admin.router,
     users.router,
     meetings.router,
     agent.router,

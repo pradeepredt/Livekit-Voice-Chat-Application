@@ -25,6 +25,11 @@ export function Shell({ user: u }: { user: Profile }) {
         <div className="row wrap">
           <Brand />
           <div className="flex items-center gap-4">
+            {u.isAdmin && (
+              <NavLink className="nav" to="/admin">
+                Admin
+              </NavLink>
+            )}
             <NavLink className="nav" to="/history">
               <History />
               History
